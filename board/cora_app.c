@@ -514,6 +514,8 @@ static void draw_inspect(void) {
     text(&f12b, bx + 8, by + bh - 18, buf, COLC[b->ai], AL_L);
     snprintf(buf, sizeof buf, "medico: %s", NAME[b->truth]);
     text(&f10, bx + 8, by + bh - 5, buf, COLC[b->truth], AL_L);
+    int ok = b->ai == b->truth;                   /* veredito: a IA bateu com o médico? */
+    text(&f12b, bx + bw - 8, by + bh - 18, ok ? "IA ACERTOU" : "IA ERROU", ok ? C_OK : C_BAD, AL_R);
 }
 
 static void count_until(long tt) {
