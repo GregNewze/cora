@@ -1,31 +1,31 @@
-dados: treino 50969 batimentos (DS1), teste 49661 (DS2) | 11.0s
-  treino por classe: {'N': 45824, 'S': 943, 'V': 3788, 'F': 414}
-  teste  por classe: {'N': 44218, 'S': 1836, 'V': 3219, 'F': 388}
-modelo: 16708 par‚metros | dispositivo: cpu
-Època  1/12  perda 1.0278  (27.8s)
-Època  2/12  perda 0.5094  (18.3s)
-Època  3/12  perda 0.3232  (18.5s)
-Època  4/12  perda 0.2507  (19.0s)
-Època  5/12  perda 0.2247  (28.2s)
-Època  6/12  perda 0.1895  (26.6s)
-Època  7/12  perda 0.1583  (23.5s)
-Època  8/12  perda 0.1443  (25.4s)
-Època  9/12  perda 0.1370  (28.0s)
-Època 10/12  perda 0.1204  (28.2s)
-Època 11/12  perda 0.1112  (18.9s)
-Època 12/12  perda 0.1100  (18.2s)
-
-=== TESTE em DS2 (pacientes nunca vistos) ===
-acur·cia (4 classes): 0.884
-normal vs. alterado: acur·cia 0.906 | sensibilidade 0.777 | especificidade 0.922 | VPP 0.551
-  N: Se 0.922  +P 0.971  (n=44218)
-  S: Se 0.093  +P 0.128  (n=1836)
-  V: Se 0.920  +P 0.516  (n=3219)
-  F: Se 0.005  +P 0.003  (n=388)
-matriz de confus„o (linha = verdade, coluna = previsto, ordem N S V F):
-   40778   1130   1817    493
-     730    171    930      5
-     126     30   2960    103
-     360      1     25      2
-
-salvo em runs/baseline/ (model.pt, contract.json, report.json) | total 302s
+dados: treino 50969 batimentos (DS1), teste 49661 (DS2) | 11.0s
+  treino por classe: {'N': 45824, 'S': 943, 'V': 3788, 'F': 414}
+  teste  por classe: {'N': 44218, 'S': 1836, 'V': 3219, 'F': 388}
+modelo: 16708 par√¢metros | dispositivo: cpu
+√©poca  1/12  perda 1.0278  (27.8s)
+√©poca  2/12  perda 0.5094  (18.3s)
+√©poca  3/12  perda 0.3232  (18.5s)
+√©poca  4/12  perda 0.2507  (19.0s)
+√©poca  5/12  perda 0.2247  (28.2s)
+√©poca  6/12  perda 0.1895  (26.6s)
+√©poca  7/12  perda 0.1583  (23.5s)
+√©poca  8/12  perda 0.1443  (25.4s)
+√©poca  9/12  perda 0.1370  (28.0s)
+√©poca 10/12  perda 0.1204  (28.2s)
+√©poca 11/12  perda 0.1112  (18.9s)
+√©poca 12/12  perda 0.1100  (18.2s)
+
+=== TESTE em DS2 (pacientes nunca vistos) ===
+acur√°cia (4 classes): 0.884
+normal vs. alterado: acur√°cia 0.906 | sensibilidade 0.777 | especificidade 0.922 | VPP 0.551
+  N: Se 0.922  +P 0.971  (n=44218)
+  S: Se 0.093  +P 0.128  (n=1836)
+  V: Se 0.920  +P 0.516  (n=3219)
+  F: Se 0.005  +P 0.003  (n=388)
+matriz de confus√£o (linha = verdade, coluna = previsto, ordem N S V F):
+   40778   1130   1817    493
+     730    171    930      5
+     126     30   2960    103
+     360      1     25      2
+
+salvo em runs/baseline/ (model.pt, contract.json, report.json) | total 302s

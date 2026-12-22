@@ -1,12 +1,17 @@
-"""Gera board/font.h: glifos ASCII 32..126 com alfa de 4 bits, a partir do Consolas do Windows."""
+"""Gera board/font.h: glifos ASCII 32..126 com alfa de 4 bits, a partir da IBM Plex Mono (SIL OFL 1.1, tools/fonts).
+
+Uso:  python tools/make_font.py board/font.h
+"""
+import os
 import sys
 from PIL import Image, ImageDraw, ImageFont
 
-SIZES = [("f10", "consola.ttf", 10), ("f12b", "consolab.ttf", 12), ("f22b", "consolab.ttf", 22)]
-out = ["/* gerado por tools/make_font.py — não editar */", "#include <stdint.h>",
+FONTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
+SIZES = [("f10", "IBMPlexMono-Regular.ttf", 10), ("f12b", "IBMPlexMono-Bold.ttf", 12), ("f22b", "IBMPlexMono-Bold.ttf", 21)]
+out = ["/* gerado por tools/make_font.py a partir da IBM Plex Mono (SIL Open Font License 1.1, ver tools/fonts/OFL.txt) — não editar */", "#include <stdint.h>",
        "typedef struct { uint8_t w, h, adv; int8_t top; const uint8_t *a; } font_t; /* a: alfa 0..15 por pixel */"]
 for name, file, size in SIZES:
-    f = ImageFont.truetype("C:/Windows/Fonts/" + file, size)
+    f = ImageFont.truetype(os.path.join(FONTS, file), size)
     asc, desc = f.getmetrics()
     H = asc + desc
     adv = int(round(f.getlength("M")))

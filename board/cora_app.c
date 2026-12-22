@@ -203,7 +203,6 @@ static void flush_rect(int x0, int y0, int x1, int y1) {
         for (int x = x0; x <= x1; x++) wr16(fb[y][x]);
     G_SET0 = P_CS;
 }
-#ifdef SIM
 static void save_ppm(const char *name) {
     FILE *f = fopen(name, "wb");
     fprintf(f, "P6 %d %d 255\n", W, H);
@@ -213,6 +212,7 @@ static void save_ppm(const char *name) {
     }
     fclose(f);
 }
+#ifdef SIM
 #endif
 static void flush(void) {
     if (dx1 >= 0) flush_rect(dx0, dy0, dx1, dy1);
@@ -557,6 +557,44 @@ static void jump_next_altered(void) {
     draw_inspect();
 }
 
+
+/* gestos: toque curto e toque longo */
+static void gesture_tap(void) {
+    if (inspect >= 0) { inspect = -1; paused = 0; draw_trace_full(); }
+    else paused = !paused;
+    draw_header(1); draw_footer(1);
+}
+static int gesture_hold(void) {                   /* devolve 1 se trocou de paciente */
+    if (paused) { jump_next_altered(); draw_header(1); draw_footer(1); return 0; }
+    open_record(cur + 1);
+    return 1;
+}
+
+/* comandos por arquivo (/tmp/cora.cmd): "toque", "segura", "foto ARQ", "pac N", "vel N".
+   Servem para demonstração remota e para tirar as capturas do README. */
+static int speed_x = 1;
+static char film_dir[96]; static int film_left = 0, film_n = 0, film_ms = 250; static long film_next = 0;
+static void poll_cmd(void) {
+    FILE *f = fopen("/tmp/cora.cmd", "r");
+    if (!f) return;
+    char line[128];
+    while (fgets(line, sizeof line, f)) {
+        char arg[96] = "";
+        line[strcspn(line, "\r\n")] = 0;
+        if (!strcmp(line, "toque")) gesture_tap();
+        else if (!strcmp(line, "segura")) gesture_hold();
+        else if (sscanf(line, "foto %95s", arg) == 1) { flush(); save_ppm(arg); }
+        else if (sscanf(line, "pac %95s", arg) == 1) {
+            paused = 0;
+            for (int i = 0; i < nrecs; i++) if (recs[i].rec == atoi(arg)) open_record(i);
+        } else if (sscanf(line, "filme %95s %d %d", arg, &film_left, &film_ms) == 3) {
+            strcpy(film_dir, arg); film_n = 0; film_next = 0;
+        } else if (sscanf(line, "vel %95s", arg) == 1) { speed_x = atoi(arg); if (speed_x < 1) speed_x = 1; }
+    }
+    fclose(f);
+    remove("/tmp/cora.cmd");
+}
+
 /* ---------------- modos ---------------- */
 static long probe_ms = 0;
 static void touch_probe(void) {
@@ -728,23 +766,21 @@ int main(int argc, char **argv) {
             if (down && press_t0 < 0) { press_t0 = nowv; long_fired = 0; printf("[cora] toque: apertou\n"); fflush(stdout); }
             if (down && !long_fired && nowv - press_t0 >= 900) {
                 long_fired = 1;
-                if (paused) { jump_next_altered(); draw_header(1); draw_footer(1); }
-                else { open_record(cur + 1); continue; }
+                if (gesture_hold()) continue;
             }
             if (!down && press_t0 >= 0) {
                 long held = last_hit - press_t0;
                 printf("[cora] toque: soltou apos %ld ms\n", held); fflush(stdout);
                 press_t0 = -1;
-                if (!long_fired) {
-                    if (inspect >= 0) { inspect = -1; paused = 0; draw_trace_full(); }
-                    else paused = !paused;
-                    draw_header(1); draw_footer(1);
-                }
+                if (!long_fired) gesture_tap();
             }
         }
 
+#ifndef SIM
+        if ((frames & 3) == 0) poll_cmd();
+#endif
         if (!paused) {
-            acc += dt * R->fs;                    /* avança em amostras, sem perder frações */
+            acc += dt * R->fs * speed_x;                    /* avança em amostras, sem perder frações */
             long adv = acc / 1000;
             acc -= adv * 1000;
             t += adv;
@@ -765,6 +801,10 @@ int main(int argc, char **argv) {
         draw_footer(0);
         if (touch_dot) rect(282, 6, 12, 12, RGB(80, 255, 140));   /* bolinha: o toque foi sentido */
         flush();
+        if (film_left > 0 && nowv >= film_next) {   /* sequência de quadros para animação */
+            char nm[128]; snprintf(nm, sizeof nm, "%s/%03d.ppm", film_dir, film_n++);
+            save_ppm(nm); film_left--; film_next = nowv + film_ms;
+        }
 #ifndef SIM
         if (use_touch && touch_raw()) { dbg_c++; mid_hit = 1; }   /* (c) logo após desenhar */
 #endif
