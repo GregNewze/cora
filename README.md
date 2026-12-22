@@ -1,163 +1,232 @@
-# Cora
+<p align="center">
+  <img src="docs/img/banner.svg" alt="Cora: osciloscópio de ECG com IA numa LinkIt Smart 7688" width="100%">
+</p>
 
-**Um osciloscópio de ECG com IA numa LinkIt Smart 7688.**
+<p align="center">
+  <a href="#a-tela">A tela</a> ·
+  <a href="#como-funciona">Como funciona</a> ·
+  <a href="#quanto-a-ia-acerta">Quanto a IA acerta</a> ·
+  <a href="#hardware">Hardware</a> ·
+  <a href="#rodar">Rodar</a>
+</p>
 
-![Cora rodando na tela da LinkIt](docs/img/demo.gif)
+<p align="center">
+  <img src="docs/img/demo.gif" alt="o app rodando na tela da LinkIt" width="640">
+  <br>
+  <sub>Gravado na própria placa: cada quadro é o framebuffer do app, salvo pela LinkIt.</sub>
+</p>
 
-O Cora toca gravações reais de eletrocardiograma numa tela de toque de 3,5" e mostra, batimento por batimento, o que uma rede neural acha de cada um e o que os cardiologistas anotaram. Os pacientes da tela nunca foram vistos no treino, então os acertos e os erros que aparecem são os que a IA teria com gente nova.
+O Cora toca gravações reais de eletrocardiograma numa tela de toque de 3,5". Em cada batimento, ele mostra o que uma rede neural respondeu e o que os cardiologistas anotaram. Os pacientes da tela ficaram fora do treino, então os acertos e erros que aparecem são os que a rede teria com gente nova.
 
-Tudo roda na placa, sem PC por perto: a varredura, a fonte, a lupa e a leitura do toque estão num único programa em C, que desenha na tela por bit-bang de GPIO.
+Tudo roda na placa, sem PC por perto. A varredura, a fonte, a lupa e a leitura do toque estão num único programa em C, que desenha na tela acionando os pinos de GPIO diretamente.
 
+> [!WARNING]
 > Projeto educacional. Não é dispositivo médico e não serve para diagnóstico.
+
+<br>
 
 ## A tela
 
-| | |
+<table>
+  <tr>
+    <td width="50%"><img src="docs/img/monitor.png" alt="monitor"></td>
+    <td width="50%"><img src="docs/img/pausa.png" alt="pausa"></td>
+  </tr>
+  <tr>
+    <td><b>Correndo.</b> Em cima de cada batimento, a letra da IA. Embaixo, a do médico.</td>
+    <td><b>Pausado.</b> Um <b>x</b> marca onde a IA discordou do médico.</td>
+  </tr>
+</table>
+
+| Área | O que mostra |
 |---|---|
-| ![monitor](docs/img/monitor.png) | ![pausa](docs/img/pausa.png) |
-| Paciente 200 correndo. Em cima de cada batimento, a letra da IA; embaixo, a do médico. | Pausado. Um **x** marca onde a IA discordou do médico. |
-
-- **Topo:** paciente, tempo da gravação e frequência cardíaca (média dos últimos 10 batimentos).
-- **Traçado:** varredura de 3 s, como num monitor de hospital, sobre quadriculado de papel de ECG.
-- **Rodapé:** a classe do batimento que acabou de passar, a confiança da IA, a anotação do médico e o placar do paciente (batimentos, alterados, concordância com o médico).
-
-As cores das letras:
+| Topo | paciente, tempo da gravação, frequência cardíaca (média dos últimos 10 batimentos) |
+| Traçado | varredura de 3 s sobre quadriculado de papel de ECG, como num monitor de hospital |
+| Rodapé | classe do último batimento, confiança da IA, anotação do médico e placar do paciente |
 
 | Letra | Cor | Batimento |
-|---|---|---|
-| N | verde | normal |
-| S | amarelo | supraventricular: extra que nasce no átrio |
-| V | vermelho | ventricular: extra que nasce no ventrículo |
-| F | roxo | fusão de um normal com um ventricular |
+|:---:|---|---|
+| **N** | verde | normal |
+| **S** | amarelo | supraventricular: batimento extra que nasce no átrio |
+| **V** | vermelho | ventricular: batimento extra que nasce no ventrículo |
+| **F** | roxo | fusão de um normal com um ventricular |
 
 ### Lupa
 
-Com a tela pausada, segurar o dedo pula para o próximo batimento alterado e abre a lupa. Ela mostra exatamente a janela de 256 amostras (0,7 s) que a IA recebeu, a resposta dela com a confiança e a do médico.
+Pausado, segure o dedo: a tela pula para o próximo batimento alterado e abre a lupa. Ela mostra a janela de 0,7 s que a IA analisou, a resposta dela com a confiança e a anotação do médico.
 
-| | | |
-|---|---|---|
-| ![acertou](docs/img/lupa-acertou.png) | ![errou s](docs/img/lupa-errou-s.png) | ![errou v](docs/img/lupa-errou-v.png) |
-| Ventricular, e a IA acertou. | Supraventricular que a IA chamou de normal. É o erro mais comum dela. | Batimento normal que a IA chamou de ventricular, com 51%. |
+<table>
+  <tr>
+    <td width="33%"><img src="docs/img/lupa-acertou.png" alt="IA acertou"></td>
+    <td width="33%"><img src="docs/img/lupa-errou-s.png" alt="IA errou um supraventricular"></td>
+    <td width="33%"><img src="docs/img/lupa-errou-v.png" alt="IA viu ventricular onde era normal"></td>
+  </tr>
+  <tr>
+    <td>Ventricular. A IA acertou.</td>
+    <td>Supraventricular que a IA chamou de normal. É o erro mais comum dela.</td>
+    <td>Normal que a IA chamou de ventricular, com só 51% de confiança.</td>
+  </tr>
+</table>
 
-## Toque
+### Toque
 
-A película só diz se foi tocada, não onde (detalhes em [Toque](docs/tft-engenharia-reversa.md#toque)). Então a interface é um botão só:
+A película só diz <i>se</i> foi tocada, não <i>onde</i>. Então a interface funciona como um botão só:
 
 | Gesto | Correndo | Pausado | Lupa aberta |
 |---|---|---|---|
-| Toque curto | pausa | continua | fecha e continua |
-| Segurar ~1 s | próximo paciente | próximo batimento alterado, com lupa | próximo alterado |
+| toque curto | pausa | continua | fecha e continua |
+| segurar ~1 s | próximo paciente | próximo alterado, com lupa | próximo alterado |
 
-Uma bolinha verde no topo acende enquanto o toque está sendo sentido.
+Uma bolinha verde acende no topo enquanto o app sente o toque.
+
+<br>
 
 ## Como funciona
 
+<p align="center">
+  <img src="docs/img/fluxo.svg" alt="do MIT-BIH até a tela da LinkIt" width="100%">
+</p>
+
+A classificação ainda é feita no PC e vai junto no arquivo de cada paciente. Rodar a rede na própria placa é a próxima etapa.
+
+<details>
+<summary><b>A rede, em detalhe</b></summary>
+<br>
+
+Cada batimento entra como uma janela de 256 amostras: 90 antes do pico R e 166 depois, normalizadas. Junto vão quatro números de ritmo:
+- o intervalo até o batimento anterior e até o seguinte, em segundos;
+- os mesmos dois intervalos, divididos pela média dos últimos 10.
+
+Esses números importam porque um batimento supraventricular quase sempre tem formato normal. O que o denuncia é chegar cedo.
+
+A rede é uma CNN 1D com 16.708 parâmetros. Ela tem 4 blocos de convolução de 16 canais, uma média no tempo, a junção com os números de ritmo e duas camadas densas. O treino leva 5 minutos em CPU: 12 épocas, AdamW e perda ponderada por classe.
+
+Código: [`cora/data.py`](cora/data.py), [`cora/model.py`](cora/model.py), [`cora/train.py`](cora/train.py).
+
+</details>
+
+<details>
+<summary><b>O formato do arquivo que vai para a placa</b></summary>
+<br>
+
 ```
- MIT-BIH (PhysioNet)
-        │
-        ▼
- PC: filtro 0,5–40 Hz, recorte de cada batimento, treino da rede      cora/data.py, cora/train.py
-        │
-        ▼
- PC: classifica os pacientes de teste e grava um .bin por paciente    cora/export_board.py
-        │  (sinal em int8 + batimentos com classe da IA, do médico e confiança)
-        ▼
- ssh a 100 KB/s para /tmp da placa                                     cora/deploy_board.py
-        │
-        ▼
- LinkIt: cora_app desenha a varredura, lê o toque, abre a lupa        board/cora_app.c
+"CORA1" | paciente u16 | fs u16 | amostras u32 | batimentos u32
+sinal:       int8 por amostra (mV × 60, já filtrado)
+batimentos:  t u32 | classe da IA u8 | classe do médico u8 | confiança 0..100 u8 | 0 u8
 ```
 
-A classificação ainda é feita no PC e vai junto no arquivo. Rodar a rede na própria placa é a próxima etapa.
+São uns 650 KB por paciente. Gerado por [`cora/export_board.py`](cora/export_board.py).
 
-### A rede
+</details>
 
-Cada batimento entra como uma janela de 256 amostras (90 antes do pico R, 166 depois), normalizada, junto com quatro números de ritmo: o intervalo até o batimento anterior e até o seguinte, em segundos e em relação à média dos últimos 10. Esses números importam porque um batimento supraventricular quase sempre tem formato normal e só se denuncia por chegar cedo.
+<br>
 
-A rede é uma CNN 1D pequena: 4 blocos de convolução com 16 canais, média no tempo, concatenação com os números de ritmo e duas camadas densas. São 16.708 parâmetros. O treino leva 5 minutos em CPU (12 épocas, AdamW, perda ponderada por classe).
+## Quanto a IA acerta
 
-### Avaliação
+A avaliação segue a divisão por paciente de de Chazal et al. (2004):
+- 22 gravações para treino e outras 22 para teste;
+- nenhum paciente aparece nos dois lados;
+- as 4 gravações com marca-passo ficam de fora.
 
-A divisão é a de de Chazal et al. (2004), por paciente: 22 gravações para treino (DS1) e 22 para teste (DS2). Nenhum paciente aparece nos dois lados, e as 4 gravações com marca-passo ficam de fora. Assim o teste mede o que a rede faria com uma pessoa que nunca viu. Dividir os batimentos ao acaso, misturando pacientes, dá números muito mais altos e enganosos.
+Sortear batimentos misturando pacientes daria números bem mais altos e enganosos.
 
-Resultado em DS2 (49.661 batimentos):
+Resultado nos 49.661 batimentos de teste:
 
 | Classe | Batimentos | Sensibilidade | Valor preditivo positivo |
-|---|---|---|---|
+|---|--:|--:|--:|
 | N | 44.218 | 92,2% | 97,1% |
-| S | 1.836 | 9,3% | 12,8% |
-| V | 3.219 | 92,0% | 51,6% |
+| S | 1.836 | **9,3%** | 12,8% |
+| V | 3.219 | **92,0%** | 51,6% |
 | F | 388 | 0,5% | 0,3% |
 
-Normal contra alterado: acurácia 90,6%, sensibilidade 77,7%, especificidade 92,2%.
+Normal contra alterado: acurácia de 90,6%, sensibilidade de 77,7% e especificidade de 92,2%.
 
-- Ventriculares ela acha bem.
-- Supraventriculares quase não acha: confunde metade deles com ventricular (930 de 1.836).
-- Fusão praticamente não reconhece.
+Ela acha bem os ventriculares. Já os supraventriculares quase não acha: confunde metade deles com ventricular (930 de 1.836). A fusão ela praticamente não reconhece. Melhorar os supraventriculares é o próximo trabalho.
 
-Log completo em [docs/resultados](docs/resultados/fase0-baseline.log).
+Log completo: [`docs/resultados/fase0-baseline.log`](docs/resultados/fase0-baseline.log).
+
+<br>
 
 ## Hardware
 
-- **LinkIt Smart 7688:** MT7688 (MIPS 24KEc, 580 MHz, sem FPU), 128 MB de RAM, OpenWrt com kernel 3.18.
-- **Painel de 3,5":** controlador ST7793, 400x240, barramento paralelo de 8 bits, película resistiva de 4 fios.
+| | |
+|---|---|
+| Placa | LinkIt Smart 7688: MT7688, MIPS 24KEc a 580 MHz, sem FPU, 128 MB de RAM, OpenWrt com kernel 3.18 |
+| Tela | 3,5", controlador ST7793, 400×240, barramento paralelo de 8 bits |
+| Toque | película resistiva de 4 fios, nos mesmos pinos da tela |
 
-Não havia driver de tela no sistema, só um binário fechado que desenhava nela. A pinagem e o protocolo foram descobertos rodando esse binário num emulador e registrando cada acesso aos pinos. O processo, a tabela de pinos e as medições do toque estão em [docs/tft-engenharia-reversa.md](docs/tft-engenharia-reversa.md).
+O sistema não tinha driver de tela, só um binário fechado que desenhava nela. Para descobrir a pinagem e o protocolo, rodei esse binário num emulador no PC e registrei cada acesso aos pinos. A partir do log, reconstruí a imagem que ele desenhava e escrevi um driver próprio.
 
-Números do app na placa:
+O toque também deu trabalho. O sinal da película é intermitente: mesmo com o dedo parado, só parte das leituras pega o toque. O app lê três vezes por quadro e só considera o dedo solto depois de 200 ms sem sinal.
 
-- 22 quadros por segundo;
-- carga de CPU em torno de 0,3;
-- tela cheia em 38 ms, mas a varredura só redesenha o retângulo que mudou;
-- sem ponto flutuante: a placa não tem FPU, então todo o desenho usa inteiros;
-- fonte embutida: IBM Plex Mono, rasterizada em 3 tamanhos com 16 níveis de transparência por `tools/make_font.py`.
+O processo inteiro, com a tabela de pinos e as medições do toque, está em **[docs/tft-engenharia-reversa.md](docs/tft-engenharia-reversa.md)**.
+
+| No app da placa | |
+|---|---|
+| quadros por segundo | 22 |
+| carga de CPU | ~0,3 |
+| tela cheia | 38 ms (a varredura redesenha só o retângulo que mudou) |
+| matemática | só inteiros |
+| fonte | IBM Plex Mono em 3 tamanhos, com 16 níveis de transparência |
+
+<br>
 
 ## Rodar
 
-### No PC
+<details open>
+<summary><b>No PC</b></summary>
+<br>
 
-```
+```bash
 pip install -r requirements.txt
 python -c "import wfdb; wfdb.dl_database('mitdb', 'data/mitdb')"    # 90 MB
-python -m cora.train                                                # treina e avalia (~5 min)
+python -m cora.train                                                # treina e avalia, ~5 min
 python -m unittest discover -s tests -t .
 ```
 
-Para ver no navegador, sem placa, rode `python -m cora.viz` e abra http://localhost:8092/. É uma simulação da tela 400x240 com os mesmos dados.
+Sem placa, dá para ver no navegador: `python -m cora.viz` abre uma simulação da tela em http://localhost:8092/.
 
-![simulação no navegador](docs/img/navegador.png)
+<img src="docs/img/navegador.png" alt="simulação no navegador" width="560">
 
-### Na placa
+</details>
 
-O binário é compilado no PC com Zig, que traz o compilador C e a musl para MIPS:
+<details>
+<summary><b>Na placa</b></summary>
+<br>
 
-```
+O binário é compilado no PC com [Zig](https://ziglang.org), que já traz um compilador C e a biblioteca musl para MIPS:
+
+```bash
 cd board
 zig cc -target mipsel-linux-musleabi -mcpu=mips32r2 -msoft-float -static -O2 -s -o cora_app cora_app.c
 ```
 
-Depois:
-
-```
-python -m cora.export_board              # gera board/dados/*.bin (pacientes 200, 232, 233, 213, 100)
+```bash
+python -m cora.export_board              # board/dados/*.bin, pacientes 200, 232, 233, 213 e 100
 python -m cora.deploy_board instalar     # envia para /tmp da placa e liga
 python -m cora.deploy_board foto a.png   # salva o que está na tela
-python -m cora.deploy_board cmd segura   # simula um gesto (toque, segura, pac 233, vel 2)
+python -m cora.deploy_board cmd segura   # simula um gesto: toque, segura, pac 233, vel 2
 ```
 
-A placa e a chave SSH vêm de `CORA_HOST` e `CORA_KEY`.
+A placa e a chave SSH vêm das variáveis `CORA_HOST` e `CORA_KEY`. Nada é gravado na flash: reiniciar a placa devolve a tela ao programa original.
 
-Tudo fica em `/tmp`, nada é gravado na flash. Reiniciar a placa devolve a tela ao programa original.
+</details>
 
-### Simulador
+<details>
+<summary><b>Simulador</b></summary>
+<br>
 
-O mesmo `cora_app.c` compila para Windows ou Linux com `-DSIM`. O GPIO é trocado por um falso e os toques seguem um roteiro. O simulador salva quadros em PPM, e foi assim que a interface foi testada antes de ir para a placa:
+O mesmo `cora_app.c` compila para Windows ou Linux com `-DSIM`. O GPIO vira de mentira, os toques seguem um roteiro e os quadros são salvos em PPM. Foi assim que a interface foi testada antes de ir para a placa.
 
-```
+```bash
 zig cc -DSIM -O2 -o sim.exe cora_app.c && ./sim.exe --dir dados
 ```
 
-## Estrutura
+</details>
+
+<details>
+<summary><b>Estrutura do repositório</b></summary>
+<br>
 
 ```
 cora/
@@ -168,16 +237,17 @@ cora/
   viz.py, viz.html   simulação da tela no navegador
   export_board.py    gera os .bin que a placa lê
   deploy_board.py    envia e controla o app na placa
-  tft_stream.py      primeira versão (pixels pela rede); ficou como registro
+  tft_stream.py      primeira versão, que mandava pixels pela rede (ficou como registro)
 board/
   cora_app.c         o app da placa
   cora_tft.c         primeiro driver: padrão de teste e servidor de quadros
   font.h             fonte gerada
 tools/
-  emu.py             emula o binário original no Unicorn e registra o GPIO
+  emu.py             emula o binário original e registra o GPIO
   decode2.py         log de GPIO -> comandos do controlador
   render.py          comandos -> imagem
   make_font.py       gera font.h
+  make_diagrams.py   gera o banner e o fluxograma deste README
   fonts/             IBM Plex Mono (OFL)
 docs/
   tft-engenharia-reversa.md
@@ -186,20 +256,27 @@ docs/
 tests/
 ```
 
+</details>
+
+<br>
+
 ## Próximos passos
 
-- Melhorar os supraventriculares, que hoje são o ponto fraco. A ideia é dar mais contexto de ritmo à rede e validar por paciente dentro do DS1, sem olhar o DS2.
-- Treinar um modelo com atenção no Colab e destilar uma versão pequena que rode na placa, em C e com aritmética inteira.
+- [ ] Melhorar os supraventriculares, com mais contexto de ritmo e validação por paciente dentro do conjunto de treino.
+- [ ] Treinar um modelo com atenção no Colab e destilar uma versão pequena para a placa, em C, só com inteiros.
+- [ ] Classificar na própria LinkIt, sem resposta pronta no arquivo.
 
 ## Dados e referências
 
-- Moody GB, Mark RG. *The impact of the MIT-BIH Arrhythmia Database.* IEEE Eng in Med and Biol 20(3):45-50 (2001).
-- Goldberger A. et al. *PhysioBank, PhysioToolkit, and PhysioNet.* Circulation 101(23):e215-e220 (2000).
-- de Chazal P., O'Dwyer M., Reilly R. B. *Automatic classification of heartbeats using ECG morphology and heartbeat interval features.* IEEE Trans Biomed Eng 51(7):1196-1206 (2004).
+- Moody GB, Mark RG. *The impact of the MIT-BIH Arrhythmia Database.* IEEE Eng in Med and Biol 20(3):45-50, 2001.
+- Goldberger A. et al. *PhysioBank, PhysioToolkit, and PhysioNet.* Circulation 101(23):e215-e220, 2000.
+- de Chazal P., O'Dwyer M., Reilly R. B. *Automatic classification of heartbeats using ECG morphology and heartbeat interval features.* IEEE Trans Biomed Eng 51(7):1196-1206, 2004.
 - Classes de batimento conforme a norma ANSI/AAMI EC57.
 
-O MIT-BIH é distribuído pelo PhysioNet sob a licença ODC-By e não está incluído no repositório. O segundo comando de [Rodar](#no-pc) baixa os dados.
+O MIT-BIH é distribuído pelo PhysioNet sob a licença ODC-By e não vem neste repositório. O segundo comando de [Rodar](#rodar) baixa os dados.
 
 ## Licença
 
-MIT, para o código deste repositório. A fonte da tela (`board/font.h` e `tools/fonts/`) vem da IBM Plex Mono e segue a SIL Open Font License 1.1.
+O código está sob licença [MIT](LICENSE). A fonte da tela (`board/font.h` e `tools/fonts/`) vem da IBM Plex Mono e segue a SIL Open Font License 1.1.
+
+<p align="center"><sub>Feito por Erico.</sub></p>
