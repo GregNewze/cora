@@ -1,0 +1,4 @@
+torch
+wfdb>=6,<7
+numpy
+scipy
