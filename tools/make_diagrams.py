@@ -108,17 +108,17 @@ def card(x, y, w, h, n, titulo, linhas, icone):
     t = [f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="14" fill="{PANEL}" stroke="{GRID5}" stroke-width="1.5"/>',
          f'<circle cx="{x + 26}" cy="{y + 28}" r="13" fill="none" stroke="{TRACE}" stroke-width="1.5"/>',
          f'<text x="{x + 26}" y="{y + 33}" fill="{TRACE}" font-size="14" font-weight="700" text-anchor="middle" {FONT}>{n}</text>',
-         f'<text x="{x + 50}" y="{y + 34}" fill="{TXT}" font-size="19" font-weight="700" {FONT}>{titulo}</text>',
+         f'<text x="{x + 50}" y="{y + 34}" fill="{TXT}" font-size="21" font-weight="700" {FONT}>{titulo}</text>',
          icone]
     for i, l in enumerate(linhas):
-        t.append(f'<text x="{x + 20}" y="{y + 160 + i * 23}" fill="{MUTE}" font-size="14.5" {FONT}>{l}</text>')
+        t.append(f'<text x="{x + 20}" y="{y + 162 + i * 26}" fill="{MUTE}" font-size="17" {FONT}>{l}</text>')
     return "\n".join(t)
 
 
 def seta(x1, y1, x2, y2, rotulo="", ry=-10, cor=TRACE):
     t = [f'<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke="{cor}" stroke-width="2" marker-end="url(#ponta)"/>']
     if rotulo:
-        t.append(f'<text x="{(x1 + x2) / 2}" y="{(y1 + y2) / 2 + ry}" fill="{DIM}" font-size="13" text-anchor="middle" {FONT}>{rotulo}</text>')
+        t.append(f'<text x="{(x1 + x2) / 2}" y="{(y1 + y2) / 2 + ry}" fill="{MUTE}" font-size="15" text-anchor="middle" {FONT}>{rotulo}</text>')
     return "\n".join(t)
 
 
@@ -186,12 +186,12 @@ def tela(x, y):
     t = [f'<rect x="{x}" y="{y}" width="{sw + 2 * pad}" height="{sh + 2 * pad + 22}" rx="14" fill="#101418" stroke="#2c343c" stroke-width="2"/>',
          f'<image x="{x + pad}" y="{y + pad}" width="{sw}" height="{sh}" href="data:image/png;base64,{png_b64("monitor.png")}" preserveAspectRatio="none"/>',
          f'<rect x="{x + pad}" y="{y + pad}" width="{sw}" height="{sh}" fill="none" stroke="#000" stroke-width="2"/>',
-         f'<text x="{x + pad + sw / 2}" y="{y + sh + 2 * pad + 8}" fill="{DIM}" font-size="12" text-anchor="middle" {FONT}>ST7793 · 400×240 · toque resistivo</text>']
+         f'<text x="{x + pad + sw / 2}" y="{y + sh + 2 * pad + 8}" fill="{MUTE}" font-size="15" text-anchor="middle" {FONT}>ST7793 · 400×240 · toque resistivo</text>']
     return "\n".join(t)
 
 
 def fluxo():
-    W, H = 1200, 790
+    W, H = 1200, 830
     o = [f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}">
 <defs>
   <marker id="ponta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -202,9 +202,9 @@ def fluxo():
   </marker>
 </defs>
 <rect width="{W}" height="{H}" rx="18" fill="{BG}"/>''']
-    o.append(f'<text x="40" y="52" fill="{DIM}" font-size="14" letter-spacing="3" {FONT}>NO PC · UMA VEZ</text>')
+    o.append(f'<text x="40" y="52" fill="{MUTE}" font-size="15" letter-spacing="3" {FONT}>NO PC · UMA VEZ</text>')
     o.append(f'<line x1="200" y1="47" x2="{W - 40}" y2="47" stroke="{GRID}" stroke-width="1.5"/>')
-    cw, ch, cy = 330, 260, 76
+    cw, ch, cy = 330, 280, 76
     xs = [40, 435, 830]
     o.append(card(xs[0], cy, cw, ch, 1, "MIT-BIH",
                   ["48 ECGs de meia hora", "360 amostras por segundo", "cada batimento anotado por", "cardiologistas"], icone_banco(xs[0] + cw / 2, cy + 92)))
@@ -217,23 +217,23 @@ def fluxo():
     # descida até a placa
     o.append(f'<path d="M{xs[2] + cw / 2} {cy + ch + 6} V{cy + ch + 46} H{300} V{cy + ch + 116}" fill="none" stroke="{TRACE}" stroke-width="2" stroke-dasharray="7 6" marker-end="url(#ponta)"/>')
     o.append(f'<rect x="{(xs[2] + cw / 2 + 300) / 2 - 150}" y="{cy + ch + 33}" width="300" height="26" rx="13" fill="{BG}"/>')
-    o.append(f'<text x="{(xs[2] + cw / 2 + 300) / 2}" y="{cy + ch + 51}" fill="{MUTE}" font-size="13.5" text-anchor="middle" {FONT}>ssh pelo Wi-Fi · 100 KB/s · /tmp</text>')
-    y2 = 450
-    o.append(f'<text x="40" y="{y2 - 14}" fill="{DIM}" font-size="14" letter-spacing="3" {FONT}>NA PLACA · SEM PC</text>')
+    o.append(f'<text x="{(xs[2] + cw / 2 + 300) / 2}" y="{cy + ch + 51}" fill="{MUTE}" font-size="16" text-anchor="middle" {FONT}>ssh pelo Wi-Fi · 100 KB/s · /tmp</text>')
+    y2 = 476
+    o.append(f'<text x="40" y="{y2 - 14}" fill="{MUTE}" font-size="15" letter-spacing="3" {FONT}>NA PLACA · SEM PC</text>')
     o.append(f'<line x1="232" y1="{y2 - 19}" x2="{W - 40}" y2="{y2 - 19}" stroke="{GRID}" stroke-width="1.5"/>')
     lx, ly = 66, y2 + 36
     o.append(linkit(lx, ly))
     o.append(f'<text x="{lx}" y="{ly + 146}" fill="{TXT}" font-size="18" font-weight="700" {FONT}>LinkIt Smart 7688</text>')
-    o.append(f'<text x="{lx}" y="{ly + 172}" fill="{MUTE}" font-size="14" {FONT}>MIPS 580 MHz · 128 MB · OpenWrt</text>')
-    o.append(f'<text x="{lx}" y="{ly + 196}" fill="{MUTE}" font-size="14" {FONT}>cora_app: C, só inteiros</text>')
-    o.append(f'<text x="{lx}" y="{ly + 220}" fill="{MUTE}" font-size="14" {FONT}>22 quadros/s, CPU ~0,3</text>')
+    o.append(f'<text x="{lx}" y="{ly + 174}" fill="{MUTE}" font-size="16" {FONT}>MIPS 580 MHz · 128 MB · OpenWrt</text>')
+    o.append(f'<text x="{lx}" y="{ly + 200}" fill="{MUTE}" font-size="16" {FONT}>cora_app: C, só inteiros</text>')
+    o.append(f'<text x="{lx}" y="{ly + 226}" fill="{MUTE}" font-size="16" {FONT}>22 quadros/s, CPU ~0,3</text>')
     tx, ty = 690, y2 - 2
     o.append(tela(tx, ty))
     # setas placa <-> tela
     ax1, ax2 = lx + 310, tx - 12
     o.append(seta(ax1, ly + 34, ax2, ly + 34, "pixels: GPIO 8 bits", ry=-12))
     o.append(f'<line x1="{ax2}" y1="{ly + 84}" x2="{ax1}" y2="{ly + 84}" stroke="{AMBER}" stroke-width="2" marker-end="url(#pontaA)"/>')
-    o.append(f'<text x="{(ax1 + ax2) / 2}" y="{ly + 108}" fill="{DIM}" font-size="13" text-anchor="middle" {FONT}>toque: RS, D6, D7</text>')
+    o.append(f'<text x="{(ax1 + ax2) / 2}" y="{ly + 108}" fill="{MUTE}" font-size="15" text-anchor="middle" {FONT}>toque: RS, D6, D7</text>')
     o.append("</svg>")
     return "\n".join(o)
 
