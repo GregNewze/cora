@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cora — osciloscópio com IA</title>
+<style>
+  :root { --bg:#0e1110; --ink:#d7e2dc; --mute:#7f8f87; --line:#26302b; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font:15px/1.5 system-ui, "Segoe UI", sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 28px 20px 48px; }
+  h1 { font-size: 20px; margin: 0 0 4px; letter-spacing: .02em; }
+  .sub { color: var(--mute); margin: 0 0 22px; }
+  .device { background:#1b1f1d; border:1px solid #2e3631; border-radius:18px;
+            padding:22px; display:inline-block; box-shadow: 0 10px 40px #0008; }
+  .device .label { color:#5d6b64; font: 11px/1 ui-monospace, Consolas, monospace;
+                   letter-spacing:.18em; margin: 0 0 10px 2px; }
+  canvas { display:block; width: 800px; height: 480px; max-width: 100%;
+           image-rendering: pixelated; image-rendering: crisp-edges;
+           background:#000; border-radius:4px; cursor: pointer; }
+  .controls { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin: 16px 0 6px; }
+  button, select { background:#1f2623; color:var(--ink); border:1px solid #34403a;
+                   border-radius:8px; padding:7px 12px; font: inherit; cursor:pointer; }
+  button:hover, select:hover { border-color:#4f6158; }
+  .legend { display:flex; flex-wrap:wrap; gap:18px; color:var(--mute); font-size:14px; margin-top:14px; }
+  .sw { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:6px; vertical-align:middle; }
+  .notes { color:var(--mute); font-size:14px; max-width: 760px; margin-top: 22px; }
+  .notes b { color: var(--ink); font-weight: 600; }
+  .warn { margin-top: 14px; font-size: 13px; color:#b79b6a; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Cora — osciloscópio com IA</h1>
+  <p class="sub">Simulação, pixel a pixel, da tela 400×240 da LinkIt. Toca uma gravação real de ECG
+    (MIT-BIH, paciente que a IA <b>nunca viu</b> no treino) e mostra o que a IA diz de cada batimento.</p>
+
+  <div class="device">
+    <div class="label">LINKIT 7688 · ST7793 400×240</div>
+    <canvas id="tft" width="400" height="240" aria-label="Tela simulada do aparelho"></canvas>
+  </div>
+
+  <div class="controls">
+    <label>Paciente <select id="rec"></select></label>
+    <button id="play">Pausar</button>
+    <button id="next">Pular para o próximo alterado</button>
+    <label>Velocidade <select id="speed">
+      <option value="1">1× (tempo real)</option><option value="2">2×</option>
+      <option value="4">4×</option><option value="10">10×</option></select></label>
+  </div>
+
+  <div class="legend">
+    <span><span class="sw" style="background:#38e07b"></span>N normal</span>
+    <span><span class="sw" style="background:#f2c94c"></span>S supraventricular</span>
+    <span><span class="sw" style="background:#ff5a5a"></span>V ventricular</span>
+    <span><span class="sw" style="background:#d27bff"></span>F fusão</span>
+    <span>letra de cima = IA · letra de baixo = cardiologistas · ✕ = IA discordou</span>
+  </div>
+
+  <p class="notes"><b>Na tela:</b> toque/clique no traçado para pausar. Pausado, clique num batimento
+    para abrir a lupa com a forma dele e as duas opiniões. As setas ◀ ▶ no topo trocam de paciente,
+    como o toque vai fazer na placa.</p>
+  <p class="warn">Projeto educacional e de portfólio. Não é dispositivo médico e não serve para diagnóstico.</p>
+</main>
+
+<script>
+const C = { N:"#38e07b", S:"#f2c94c", V:"#ff5a5a", F:"#d27bff" };
+const NAME = { N:"NORMAL", S:"SUPRAVENTRIC.", V:"VENTRICULAR", F:"FUSAO" };
+const cv = document.getElementById("tft"), g = cv.getContext("2d");
+g.imageSmoothingEnabled = false;
+const W = 400, H = 240;
+const TR = { x: 6, y: 22, w: 388, h: 140 };       // área do traçado
+const WIN_S = 3.0;                                  // segundos na tela
+
+let D = null, records = [], recIdx = 0;
+let t = 0, playing = true, speed = 1, last = performance.now();
+let startT = 0, inspect = null, loading = false;
+
+const $ = id => document.getElementById(id);
+
+async function loadRecords() {
+  const r = await (await fetch("/api/records")).json();
+  records = r.records;
+  $("rec").innerHTML = records.map(n => `<option value="${n}">${n}</option>`).join("");
+  recIdx = Math.max(0, records.indexOf(200));
+  await loadRec();
+}
+
+async function loadRec() {
+  loading = true; inspect = null;
+  $("rec").value = records[recIdx];
+  D = await (await fetch(`/api/record?rec=${records[recIdx]}`)).json();
+  if (D.erro) { alert(D.erro); return; }
+  t = startT = Math.round(WIN_S * D.fs) + 10;
+  loading = false;
+}
+
+function beatsUntil(tt) {               // índice do 1º batimento com t > tt (busca binária)
+  let lo = 0, hi = D.beats.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (D.beats[m].t <= tt) lo = m + 1; else hi = m; }
+  return lo;
+}
+
+function text(s, x, y, color = "#cfe", size = 10, align = "left", bold = false) {
+  g.font = `${bold ? "bold " : ""}${size}px Consolas, ui-monospace, monospace`;
+  g.textAlign = align; g.textBaseline = "alphabetic"; g.fillStyle = color;
+  g.fillText(s, x, y);
+}
+
+function drawGrid() {
+  g.fillStyle = "#000"; g.fillRect(0, 0, W, H);
+  g.fillStyle = "#06140d"; g.fillRect(TR.x, TR.y, TR.w, TR.h);
+  const pxPerS = TR.w / WIN_S;
+  for (let i = 0; i <= WIN_S / 0.2; i++) {       // quadradinho de 0,2 s, como papel de ECG
+    const x = Math.round(TR.x + i * 0.2 * pxPerS);
+    g.fillStyle = i % 5 === 0 ? "#123b26" : "#0b2518";
+    g.fillRect(x, TR.y, 1, TR.h);
+  }
+  for (let y = TR.y; y <= TR.y + TR.h; y += 14) { g.fillStyle = "#0b2518"; g.fillRect(TR.x, y, TR.w, 1); }
+}
+
+function yOf(v) {                          // v em int8 escalado; ~2 mV pico a pico na tela
+  const mid = TR.y + TR.h * 0.58;
+  return Math.max(TR.y + 1, Math.min(TR.y + TR.h - 2, mid - v * (TR.h / 260)));
+}
+
+function drawTrace(t0, t1) {
+  const n = t1 - t0, sig = D.sig;
+  g.fillStyle = "#3dff8f";
+  let py = null;
+  for (let px = 0; px < TR.w; px++) {
+    const a = t0 + Math.floor(px * n / TR.w), b = Math.max(a + 1, t0 + Math.floor((px + 1) * n / TR.w));
+    let lo = 999, hi = -999;
+    for (let i = a; i < b && i < sig.length; i++) { const v = sig[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
+    if (lo === 999) continue;
+    let y0 = yOf(hi), y1 = yOf(lo);
+    if (py !== null) { y0 = Math.min(y0, py); y1 = Math.max(y1, py); }
+    g.fillRect(TR.x + px, Math.round(y0), 1, Math.max(1, Math.round(y1 - y0) + 1));
+    py = (yOf(hi) + yOf(lo)) / 2;
+  }
+}
+
+function drawBeats(t0, t1) {
+  const i0 = beatsUntil(t0), i1 = beatsUntil(t1), out = [];
+  for (let i = i0; i < i1; i++) {
+    const b = D.beats[i];
+    const x = Math.round(TR.x + (b.t - t0) * TR.w / (t1 - t0));
+    const wrong = b.ai !== b.truth;
+    if (b.ai !== "N") { g.fillStyle = C[b.ai] + "22"; g.fillRect(x - 14, TR.y, 28, TR.h); }
+    text(b.ai, x, TR.y + 11, C[b.ai], 10, "center", true);
+    g.fillStyle = "#000"; g.fillRect(x - 5, TR.y + TR.h - 13, 10, 12);
+    text(b.truth, x, TR.y + TR.h - 4, C[b.truth] + "cc", 9, "center");
+    if (wrong) text("x", x + 8, TR.y + 11, "#ffffff", 9, "center");
+    out.push({ x, b });
+  }
+  return out;
+}
+
+let shown = [];
+
+function stats(tt) {
+  const i1 = beatsUntil(tt), i0 = beatsUntil(startT - Math.round(WIN_S * D.fs));
+  let n = 0, alt = 0, agree = 0;
+  for (let i = i0; i < i1; i++) {
+    const b = D.beats[i]; n++;
+    if (b.ai !== "N") alt++;
+    if ((b.ai === "N") === (b.truth === "N")) agree++;
+  }
+  let bpm = null;
+  if (i1 >= 2) {
+    const k = Math.max(0, i1 - 9), span = D.beats[i1 - 1].t - D.beats[k].t, cnt = i1 - 1 - k;
+    if (cnt > 0) bpm = Math.round(60 * D.fs * cnt / span);
+  }
+  return { n, alt, agree, bpm, lastBeat: i1 ? D.beats[i1 - 1] : null };
+}
+
+function drawHeader(s) {
+  text("CORA", 6, 14, "#3dff8f", 12, "left", true);
+  text("\u25C0", 52, 14, "#7fa", 11);
+  text(`PAC ${D.rec}`, 64, 14, "#cfe", 11);
+  text("\u25B6", 118, 14, "#7fa", 11);
+  const secs = Math.floor(t / D.fs), mm = String(Math.floor(secs / 60)).padStart(2, "0"),
+        ss = String(secs % 60).padStart(2, "0");
+  text(`${mm}:${ss}`, 160, 14, "#7a8", 10);
+  text(s.bpm ? `\u2665 ${s.bpm} BPM` : "\u2665 -- BPM", 394, 14, "#ff7a7a", 12, "right", true);
+}
+
+function drawFooter(s) {
+  const y = TR.y + TR.h + 4;
+  g.fillStyle = "#0a0f0c"; g.fillRect(0, y, W, H - y);
+  const b = s.lastBeat;
+  if (b) {
+    const alt = b.ai !== "N";
+    const col = C[b.ai];
+    text(alt ? "ALTERADO" : "NORMAL", 8, y + 24, col, 20, "left", true);
+    text(alt ? `${NAME[b.ai]}  ${Math.round(b.conf * 100)}%` : `confianca ${Math.round(b.conf * 100)}%`,
+         8, y + 40, "#b8c8c0", 11);
+    text(`medico: ${b.truth === "N" ? "normal" : "alterado (" + b.truth + ")"}`, 8, y + 54,
+         b.ai === b.truth ? "#6c8" : "#e88", 10);
+  }
+  text(`batimentos  ${s.n}`, 392, y + 18, "#b8c8c0", 10, "right");
+  text(`alterados   ${s.alt}`, 392, y + 32, "#b8c8c0", 10, "right");
+  text(`concorda c/ medico ${s.n ? Math.round(100 * s.agree / s.n) : 0}%`, 392, y + 46, "#b8c8c0", 10, "right");
+  text("EDUCACIONAL - NAO E DIAGNOSTICO", 200, H - 3, "#6b5a3a", 8, "center");
+}
+
+function drawInspect() {
+  const b = inspect, bx = 70, by = 30, bw = 260, bh = 128;
+  g.fillStyle = "#000000e8"; g.fillRect(bx, by, bw, bh);
+  g.fillStyle = "#3a4a42"; g.fillRect(bx, by, bw, 1); g.fillRect(bx, by + bh - 1, bw, 1);
+  g.fillRect(bx, by, 1, bh); g.fillRect(bx + bw - 1, by, 1, bh);
+  const a = b.t - 90, z = 256;                   // exatamente a janela que a IA vê
+  g.fillStyle = C[b.ai];
+  let py = null;
+  for (let px = 0; px < bw - 20; px++) {
+    const v = D.sig[a + Math.floor(px * z / (bw - 20))] || 0;
+    const y = by + 72 - v * 0.38;
+    const y0 = py === null ? y : Math.min(py, y), y1 = py === null ? y : Math.max(py, y);
+    g.fillRect(bx + 10 + px, Math.round(y0), 1, Math.round(y1 - y0) + 1); py = y;
+  }
+  text("LUPA - o que a IA viu", bx + 8, by + 13, "#9ab", 10);
+  text(`IA: ${NAME[b.ai]} ${Math.round(b.conf * 100)}%`, bx + 8, by + bh - 20, C[b.ai], 10, "left", true);
+  text(`medico: ${NAME[b.truth]}`, bx + 8, by + bh - 7, C[b.truth], 10);
+  text("toque fora p/ fechar", bx + bw - 6, by + 13, "#678", 8, "right");
+}
+
+function frame(now) {
+  const dt = (now - last) / 1000; last = now;
+  if (D && !loading) {
+    if (playing) t = Math.min(D.n - 1, t + Math.round(dt * D.fs * speed));
+    const t1 = t, t0 = t - Math.round(WIN_S * D.fs);
+    drawGrid();
+    drawTrace(t0, t1);
+    shown = drawBeats(t0, t1);
+    const s = stats(t);
+    drawHeader(s);
+    drawFooter(s);
+    if (!playing) text("PAUSA", 390, TR.y + 26, "#fff", 11, "right", true);
+    if (inspect) drawInspect();
+  } else {
+    g.fillStyle = "#000"; g.fillRect(0, 0, W, H);
+    text("carregando gravacao...", 200, 124, "#3dff8f", 12, "center");
+  }
+  requestAnimationFrame(frame);
+}
+
+function setPlaying(p) { playing = p; $("play").textContent = p ? "Pausar" : "Continuar"; }
+
+cv.addEventListener("click", e => {
+  const r = cv.getBoundingClientRect();
+  const x = (e.clientX - r.left) * W / r.width, y = (e.clientY - r.top) * H / r.height;
+  if (y < 20 && x > 46 && x < 62) { recIdx = (recIdx + records.length - 1) % records.length; return loadRec(); }
+  if (y < 20 && x > 112 && x < 130) { recIdx = (recIdx + 1) % records.length; return loadRec(); }
+  if (inspect) { inspect = null; return; }
+  if (!playing && y > TR.y && y < TR.y + TR.h) {
+    let best = null;
+    for (const s of shown) if (!best || Math.abs(s.x - x) < Math.abs(best.x - x)) best = s;
+    if (best && Math.abs(best.x - x) < 18) { inspect = best.b; return; }
+  }
+  setPlaying(!playing);
+});
+
+$("play").onclick = () => setPlaying(!playing);
+$("speed").onchange = e => speed = +e.target.value;
+$("rec").onchange = e => { recIdx = records.indexOf(+e.target.value); loadRec(); };
+$("next").onclick = () => {
+  const i = beatsUntil(t);
+  for (let k = i; k < D.beats.length; k++) if (D.beats[k].truth !== "N" || D.beats[k].ai !== "N") {
+    t = Math.min(D.n - 1, D.beats[k].t + Math.round(1.2 * D.fs)); inspect = null; return;
+  }
+};
+
+loadRecords();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
