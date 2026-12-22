@@ -130,6 +130,7 @@ static void pins_setup(void) {
 #endif
 
 /* ---------------- toque: mesma leitura do driver antigo ---------------- */
+static uint32_t tr_r1, tr_r2;
 static int touch_raw(void) {
     uint32_t r1, r2;
     G_SET0 = P_WR | P_RST | P_CS;
@@ -149,10 +150,14 @@ static int touch_raw(void) {
     G_SET0 = P_WR | P_RST | P_RS | P_CS;          /* devolve os pinos para a tela */
     G_CTRL0 = G_CTRL0 | DMASK | P_WR | P_RST | P_RS | P_CS;
     spin(120);
+    tr_r1 = r1; tr_r2 = r2;
     return (!(r1 & P_D6) ? 1 : 0) | (!(r1 & P_RS) ? 2 : 0) | (!(r2 & P_D7) ? 4 : 0);
 }
 
 static int touch_base = 0, touch_mask = 7;
+static long dbg_raw_nz = 0, dbg_down = 0;
+static int touch_dot = 0;
+static long dbg_b = 0, dbg_c = 0, mid_hit = 0;
 static void touch_calibrate(void) {
     int seen_or = 0, seen_and = 7;
     for (int i = 0; i < 40; i++) { int r = touch_raw(); seen_or |= r; seen_and &= r; msleep(5); }
@@ -165,8 +170,12 @@ static int touched(void) { return sim_touch(now_ms()); }
 #else
 static int touched(void) {
     int hits = 0;
-    for (int i = 0; i < 3; i++) if (((touch_raw() ^ touch_base) & touch_mask) != 0) hits++;
-    return hits >= 2;                             /* 2 de 3 leituras: filtra ruído */
+    for (int i = 0; i < 3; i++) {
+        int r = touch_raw();
+        if (r) dbg_raw_nz++;
+        if (((r ^ touch_base) & touch_mask) != 0) hits++;
+    }
+    return hits >= 1;                             /* o sinal da película é intermitente: 1 de 3 basta */
 }
 #endif
 
@@ -547,15 +556,112 @@ static void jump_next_altered(void) {
 }
 
 /* ---------------- modos ---------------- */
+static long probe_ms = 0;
 static void touch_probe(void) {
     printf("[cora] sonda de toque: mostra a leitura crua (3 bits). Ctrl+C para sair.\n"); fflush(stdout);
     int last = -1;
     long t0 = now_ms();
     for (;;) {
         int r = touch_raw();
-        if (r != last) { printf("%6ld ms  raw=0x%x\n", now_ms() - t0, r); fflush(stdout); last = r; }
+        long t = now_ms() - t0;
+        if (r != last || t % 2000 < 20) { printf("%6ld ms  raw=0x%x r1=%08x r2=%08x\n", t, r, (unsigned)tr_r1, (unsigned)tr_r2); fflush(stdout); last = r; }
+        if (probe_ms && t > probe_ms) return;
         msleep(20);
     }
+}
+
+
+/* teste A/B: com o dedo pressionado o tempo todo, mede em que situação a leitura enxerga o toque */
+static void touch_ab(void) {
+    static const char *nome[5] = {"so leitura", "apos tela cheia", "apos retangulo", "3 seguidas", "apos reg()"};
+    long tot[5] = {0}, nz[5] = {0};
+    long t0 = now_ms();
+    int ph_last = -1;
+    char buf[64];
+    for (;;) {
+        long t = now_ms() - t0;
+        if (t > 90000) break;
+        int ph = (int)((t / 2000) % 5);
+        if (ph != ph_last) {
+            rect(0, 0, W, 60, RGB(0, 0, 0));
+            snprintf(buf, sizeof buf, "SEGURE O DEDO  %lds", (90000 - t) / 1000);
+            text(&f22b, 200, 40, buf, C_OK, AL_C);
+            flush();
+            ph_last = ph;
+        }
+        int r;
+        switch (ph) {
+        case 0: r = touch_raw(); break;
+        case 1: dirty(0, 0, W, H); flush(); r = touch_raw(); break;
+        case 2: dirty(100, 100, 50, 50); flush(); r = touch_raw(); break;
+        case 3: r = touch_raw(); r |= touch_raw(); r |= touch_raw(); break;
+        default: reg(0x0200, 0); r = touch_raw(); break;
+        }
+        tot[ph]++; if (r) nz[ph]++;
+        msleep(20);
+    }
+    for (int i = 0; i < 5; i++) printf("[ab] %-16s %ld/%ld leituras com toque\n", nome[i], nz[i], tot[i]);
+    fflush(stdout);
+}
+
+
+/* varre formas de ler a película: cada variante prende alguns pinos em 0/1 e solta outros */
+#define TP_ALL (P_D6 | P_D7 | P_RS | P_CS)
+static uint32_t tp_read(uint32_t lo, uint32_t hi, uint32_t fl, int charge) {
+    G_SET0 = P_WR | P_RST | hi;
+    G_CLR0 = lo;
+    if (charge) G_SET0 = fl;                      /* carrega os pinos soltos em 1 antes */
+    G_CTRL0 = G_CTRL0 | TP_ALL | P_WR | P_RST;
+    spin(180);
+    G_CTRL0 = G_CTRL0 & ~fl;
+    spin(950);
+    uint32_t r = G_DATA0;
+    G_SET0 = P_WR | P_RST | P_RS | P_CS;
+    G_CTRL0 = G_CTRL0 | DMASK | P_WR | P_RST | P_RS | P_CS;
+    spin(120);
+    return r;
+}
+static void touch_scan(void) {
+    static const struct { const char *n; uint32_t lo, hi, fl; int ch; } V[] = {
+        {"orig1  D7=0 CS=1 solta D6,RS", P_D7, P_CS, P_D6 | P_RS, 0},
+        {"orig2  D6,RS=0 CS=1 solta D7", P_D6 | P_RS, P_CS, P_D7, 0},
+        {"X=0 solta D7,CS",              P_D6 | P_RS, 0, P_D7 | P_CS, 0},
+        {"Y=0 solta D6,RS",              P_D7 | P_CS, 0, P_D6 | P_RS, 0},
+        {"X=0 carrega/solta D7,CS",      P_D6 | P_RS, 0, P_D7 | P_CS, 1},
+        {"Y=0 carrega/solta D6,RS",      P_D7 | P_CS, 0, P_D6 | P_RS, 1},
+        {"X=1 solta D7,CS",              0, P_D6 | P_RS, P_D7 | P_CS, 0},
+        {"Y=1 solta D6,RS",              0, P_D7 | P_CS, P_D6 | P_RS, 0},
+    };
+    enum { NV = sizeof V / sizeof V[0] };
+    static const uint32_t pins[4] = {P_D6, P_D7, P_RS, P_CS};
+    static const char *pn[4] = {"D6", "D7", "RS", "CS"};
+    long low[2][NV][4] = {{{0}}}, tot[2] = {0};
+    long t0 = now_ms(); int ph_last = -1;
+    for (;;) {
+        long t = now_ms() - t0;
+        if (t > 180000) break;
+        int ph = (int)((t / 10000) % 2);
+        if (ph != ph_last || (t % 1000) < 25) {
+            rect(0, 0, W, H, RGB(0, 0, 0));
+            text(&f22b, 200, 100, ph ? "SEGURE O DEDO" : "NAO TOQUE", ph ? C_OK : C_BAD, AL_C);
+            char b[32]; snprintf(b, sizeof b, "%lds   (fim em %lds)", (10000 - t % 10000) / 1000, (180000 - t) / 1000);
+            text(&f22b, 200, 140, b, C_TXT, AL_C);
+            flush(); ph_last = ph;
+        }
+        for (int v = 0; v < NV; v++) {
+            uint32_t r = tp_read(V[v].lo, V[v].hi, V[v].fl, V[v].ch);
+            for (int k = 0; k < 4; k++) if (V[v].fl & pins[k]) if (!(r & pins[k])) low[ph][v][k]++;
+        }
+        tot[ph]++;
+        msleep(15);
+    }
+    for (int v = 0; v < NV; v++) {
+        printf("[scan] %-30s", V[v].n);
+        for (int k = 0; k < 4; k++) if (V[v].fl & pins[k])
+            printf("  %s baixo: solto %3ld%% / tocando %3ld%%", pn[k], 100 * low[0][v][k] / (tot[0] ? tot[0] : 1), 100 * low[1][v][k] / (tot[1] ? tot[1] : 1));
+        printf("\n");
+    }
+    fflush(stdout);
 }
 
 static volatile int stop;
@@ -567,6 +673,9 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--dir") && i + 1 < argc) dir = argv[++i];
         else if (!strcmp(argv[i], "--touch-probe")) probe = 1;
+        else if (!strcmp(argv[i], "--touch-ab")) probe = 2;
+        else if (!strcmp(argv[i], "--touch-scan")) probe = 3;
+        else if (!strcmp(argv[i], "--probe-ms") && i + 1 < argc) probe_ms = atol(argv[++i]);
         else if (!strcmp(argv[i], "--no-touch")) use_touch = 0;
     }
     signal(SIGINT, on_sig);
@@ -578,7 +687,16 @@ int main(int argc, char **argv) {
     pins_setup();
     lcd_init();
     colors();
-    if (probe) { touch_probe(); return 0; }
+    if (probe == 3) { touch_scan(); return 0; }
+    if (probe == 2) { rect(0, 0, W, H, RGB(0, 0, 0)); flush(); touch_ab(); return 0; }
+    if (probe) {
+        rect(0, 0, W, H, RGB(0, 0, 0));
+        text(&f22b, 200, 100, "TESTE DE TOQUE", C_OK, AL_C);
+        text(&f12b, 200, 140, "toque e segure varias vezes", C_TXT, AL_C);
+        flush();
+        touch_probe();
+        return 0;
+    }
     if (!load_dir(dir)) {
         rect(0, 0, W, H, RGB(0, 0, 0));
         text(&f12b, 200, 120, "CORA: sem gravacoes em /tmp/cora", C_BAD, AL_C);
@@ -597,17 +715,25 @@ int main(int argc, char **argv) {
 
         /* toque */
         if (use_touch) {
-            int down = touched();
-            if (down && press_t0 < 0) { press_t0 = nowv; long_fired = 0; }
+            static long last_hit = -100000;
+            static int dot = -1;
+            if (touched() || mid_hit) last_hit = nowv;
+            mid_hit = 0;
+            int down = nowv - last_hit < 200;      /* só solta após 200 ms sem sinal */
+            if (down != dot) { if (!down) rect(282, 6, 12, 12, RGB(0, 0, 0)); dot = down; }
+            touch_dot = down;
+            if (down) dbg_down++;
+            if (down && press_t0 < 0) { press_t0 = nowv; long_fired = 0; printf("[cora] toque: apertou\n"); fflush(stdout); }
             if (down && !long_fired && nowv - press_t0 >= 900) {
                 long_fired = 1;
                 if (paused) { jump_next_altered(); draw_header(1); draw_footer(1); }
                 else { open_record(cur + 1); continue; }
             }
             if (!down && press_t0 >= 0) {
-                long held = nowv - press_t0;
+                long held = last_hit - press_t0;
+                printf("[cora] toque: soltou apos %ld ms\n", held); fflush(stdout);
                 press_t0 = -1;
-                if (!long_fired && held >= 40) {
+                if (!long_fired) {
                     if (inspect >= 0) { inspect = -1; paused = 0; draw_trace_full(); }
                     else paused = !paused;
                     draw_header(1); draw_footer(1);
@@ -635,7 +761,11 @@ int main(int argc, char **argv) {
         }
         draw_header(0);
         draw_footer(0);
+        if (touch_dot) rect(282, 6, 12, 12, RGB(80, 255, 140));   /* bolinha: o toque foi sentido */
         flush();
+#ifndef SIM
+        if (use_touch && touch_raw()) { dbg_c++; mid_hit = 1; }   /* (c) logo após desenhar */
+#endif
         frames++;
 #ifdef SIM
         { static const long shots[] = {6000, 14100, 16500, 22000, 30000}; static int si = 0;
@@ -643,10 +773,16 @@ int main(int argc, char **argv) {
           if (nowv > 31000) break; }
 #endif
         if (nowv - stat_t >= 10000) {
-            printf("[cora] %d quadros/s\n", frames / 10); fflush(stdout);
+            printf("[cora] %d quadros/s  toque: a=%ld b=%ld c=%ld quadros_tocando=%ld\n", frames / 10, dbg_raw_nz, dbg_b, dbg_c, dbg_down); dbg_raw_nz = dbg_down = dbg_b = dbg_c = 0; fflush(stdout);
             frames = 0; stat_t = nowv;
         }
+#ifndef SIM
+        msleep(20);
+        if (use_touch && touch_raw()) { dbg_b++; mid_hit = 1; }   /* (b) no meio da pausa */
+        msleep(20);
+#else
         msleep(40);
+#endif
     }
     rect(0, 0, W, H, RGB(0, 0, 0));
     text(&f12b, 200, 124, "CORA parado", C_MUTE, AL_C);
